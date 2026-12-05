@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>木木牙醫｜排休／特休申請</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", sans-serif; background: #f5f3ef; margin: 0; padding: 16px; color: #333; }
+    .container { max-width: 440px; margin: 16px auto; background: white; padding: 22px; border-radius: 18px; box-shadow: 0 4px 20px #00000010; }
+    h1 { font-size: 21px; margin: 0 0 4px; }
+    .sub { color: #777; font-size: 14px; margin-bottom: 14px; }
+    .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+    .metric { background: #f3f1ec; border-radius: 10px; padding: 10px; }
+    .metric .label { font-size: 12px; color: #777; }
+    .metric .value { font-size: 20px; font-weight: 600; margin-top: 2px; }
+    .metric .note { font-size: 11px; color: #999; }
+    .metric.warn .value { color: #b3261e; }
+    .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; font-size: 14px; }
+    .cal .head { color: #888; font-size: 12px; padding: 2px 0; }
+    .day { padding: 9px 0; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+    .day.off { cursor: default; color: #bbb; background: #f3f1ec; }
+    .day.t-排休 { background: #f9dde2; }
+    .day.t-特休 { background: #dcebd9; color: #2e5e2a; }
+    .day.pending { border: 1px dashed #536b5c; }
+    .day.picked { border: 1px solid #536b5c; }
+    .legend { display: flex; gap: 12px; font-size: 12px; color: #777; margin: 8px 0 12px; flex-wrap: wrap; }
+    .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 3px; }
+    .chooser { display: none; gap: 8px; margin: 8px 0 12px; }
+    .chooser button { flex: 1; }
+    button { padding: 12px; border: 0; border-radius: 10px; background: #536b5c; color: white; font-size: 15px; cursor: pointer; }
+    button.ghost { background: white; color: #536b5c; border: 1px solid #536b5c; }
+    .list { border-top: 1px solid #eee; margin-top: 6px; }
+    .row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #eee; font-size: 15px; }
+    .row .state { color: #888; font-size: 13px; }
+    .row button { padding: 4px 10px; font-size: 13px; background: white; color: #b3261e; border: 1px solid #e3b5b1; margin-left: 8px; }
+    .submit { width: 100%; margin-top: 14px; font-size: 17px; padding: 15px; }
+    #status { margin-top: 14px; color: #666; line-height: 1.7; white-space: pre-line; font-size: 14px; }
+    .closed { background: #fbefe0; color: #7a4b0c; border-radius: 10px; padding: 10px 12px; font-size: 14px; margin-bottom: 12px; }
+    .back { display: block; text-align: center; margin-top: 16px; color: #888; font-size: 14px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h1 id="title">下月排休／特休申請</h1>
+  <div class="sub" id="sub">請使用員工 Gmail 登入。</div>
+  <div id="googleSignInButton"></div>
+
+  <div id="app" hidden>
+    <div class="closed" id="closed" hidden></div>
+    <div class="metrics" id="metrics"></div>
+    <div class="cal" id="cal"></div>
+    <div class="legend">
+      <span><span class="sw" style="background:#f9dde2"></span>排休</span>
+      <span id="legendAnnual"><span class="sw" style="background:#dcebd9"></span>特休</span>
+      <span><span class="sw" style="border:1px dashed #536b5c"></span>尚未送出</span>
+      <span><span class="sw" style="background:#f3f1ec"></span>週日</span>
+    </div>
+    <div class="chooser" id="chooser">
+      <button id="pickOff">排休</button>
+      <button id="pickAnnual">特休</button>
+      <button class="ghost" id="pickNone">取消</button>
+    </div>
+    <div class="list" id="list"></div>
+    <button class="submit" id="submit" hidden>送出申請</button>
+  </div>
+
+  <div id="status"></div>
+  <a class="back" href="javascript:history.back()">回打卡頁</a>
+</div>
+
+<script>
+  // 部署排休 Apps Script 後，把 Web App 網址貼在這裡
+  const LEAVE_API = "https://script.google.com/macros/s/AKfycbxcXOdhV_S3Pfl8NOP_eqfV-uxyLl8AEGPj92gavGIk1g_Y0Gx5hokscyul1zmSzmBw8g/exec";
+  const CLIENT_ID = "754861408537-j0lseftm03eppt6shq042bg55nqnrost.apps.googleusercontent.com";
+
+  let idToken = null;
+  let info = null;
+  let pending = {};        // date -> '排休' | '特休'
+  let picked = null;       // date being edited
+  const $ = id => document.getElementById(id);
+  const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+
+  function setStatus(t) { $('status').textContent = t || ''; }
+
+  async function api(action, extra) {
+    const res = await fetch(LEAVE_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ action: action, idToken: idToken }, extra || {}))
+    });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.message || '後端處理失敗');
+    return data;
+  }
+
+  async function load() {
+    setStatus('讀取中……');
+    try {
+      info = await api('info');
+      pending = {};
+      picked = null;
+      render();
+      setStatus('');
+    } catch (e) { setStatus('讀取失敗：' + e.message); }
+  }
+
+  function counts() {
+    const all = info.requests.map(r => r.type).concat(Object.values(pending));
+    return { off: all.filter(t => t === '排休').length, annual: all.filter(t => t === '特休').length };
+  }
+
+  function metric(label, value, note, warn) {
+    return '<div class="metric' + (warn ? ' warn' : '') + '"><div class="label">' + label + '</div><div class="value">' +
+      value + '</div>' + (note ? '<div class="note">' + note + '</div>' : '') + '</div>';
+  }
+
+  function render() {
+    const full = info.kind === '正職';
+    $('title').textContent = info.monthLabel + ' 排休' + (full ? '／特休' : '') + '申請';
+    $('sub').textContent = info.name + '・' + info.deadline + ' 截止' + (info.open ? '（還有 ' + info.daysLeft + ' 天）' : '');
+    $('app').hidden = false;
+    $('closed').hidden = info.open;
+    $('closed').textContent = '已超過 ' + info.deadline + ' 截止時間，申請已鎖定。如需調整請找負責人。';
+    $('legendAnnual').hidden = !full;
+    $('pickAnnual').hidden = !full;
+
+    const c = counts();
+    const pendingAnnual = Object.values(pending).filter(t => t === '特休').length;
+    let html = metric('排休已選', c.off + ' / ' + info.maxOffDays + ' 天', '', c.off > info.maxOffDays);
+    if (full) {
+      const left = info.annualLeft === null ? null : info.annualLeft - pendingAnnual;
+      const hours = info.blackDays === null ? null : (info.blackDays - c.annual) * 8;
+      html += metric('特休已選', c.annual + ' 天', '每天扣 8 小時');
+      html += metric('特休剩餘', left === null ? '未設定' : left + ' 天', left !== null && left < 0 ? '已超過剩餘天數' : '', left !== null && left < 0);
+      html += metric(info.monthLabel.replace(/^\d+ 年 /, '') + '應上班時數', hours === null ? '未設定' : hours + ' h',
+        info.blackDays === null ? '' : info.blackDays + ' 天 × 8 − 特休 ' + c.annual * 8);
+    }
+    $('metrics').innerHTML = html;
+
+    // calendar
+    const [y, m] = info.month.split('-').map(Number);
+    const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+    const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const saved = {};
+    info.requests.forEach(r => { saved[r.date] = r.type; });
+    let cal = WEEK.map(w => '<div class="head">' + w + '</div>').join('');
+    for (let i = 0; i < first; i++) cal += '<div></div>';
+    for (let d = 1; d <= days; d++) {
+      const iso = info.month + '-' + String(d).padStart(2, '0');
+      const wd = (first + d - 1) % 7;
+      let cls = 'day';
+      if (wd === 0) cls += ' off';
+      else if (saved[iso]) cls += ' t-' + saved[iso];
+      else if (pending[iso]) cls += ' t-' + pending[iso] + ' pending';
+      if (picked === iso) cls += ' picked';
+      cal += '<div class="' + cls + '" data-date="' + iso + '" data-wd="' + wd + '">' + d + '</div>';
+    }
+    $('cal').innerHTML = cal;
+    $('chooser').style.display = picked && info.open ? 'flex' : 'none';
+
+    // list
+    const rows = info.requests.map(r => ({ date: r.date, type: r.type, id: r.id, saved: true }))
+      .concat(Object.keys(pending).map(dte => ({ date: dte, type: pending[dte], saved: false })))
+      .sort((a, b) => a.date < b.date ? -1 : 1);
+    $('list').innerHTML = rows.length ? rows.map(r => {
+      const p = r.date.split('-').map(Number);
+      const wd = WEEK[new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay()];
+      const label = p[1] + '/' + p[2] + '（' + wd + '）' + r.type + (r.type === '特休' ? ' 8 h' : '');
+      const state = r.saved ? '已送出' : '尚未送出';
+      const btn = info.open ? (r.saved
+        ? '<button data-cancel="' + r.id + '">取消</button>'
+        : '<button data-unpick="' + r.date + '">移除</button>') : '';
+      return '<div class="row"><span>' + label + '</span><span class="state">' + state + btn + '</span></div>';
+    }).join('') : '<div class="row"><span class="state">尚未申請任何日期</span></div>';
+    $('submit').hidden = !info.open || Object.keys(pending).length === 0;
+  }
+
+  $('cal').addEventListener('click', e => {
+    const el = e.target.closest('.day');
+    if (!el || !info.open || el.classList.contains('off')) return;
+    const iso = el.dataset.date;
+    if (info.requests.some(r => r.date === iso)) { setStatus('這天已送出，如要更改請先在下方取消。'); return; }
+    picked = iso;
+    setStatus('');
+    render();
+  });
+
+  function choose(type) {
+    if (!picked) return;
+    if (type === '排休') {
+      const c = counts();
+      const already = pending[picked] === '排休' ? 1 : 0;
+      if (c.off - already >= info.maxOffDays) { setStatus('排休每月最多 ' + info.maxOffDays + ' 天。'); return; }
+    }
+    if (type) pending[picked] = type; else delete pending[picked];
+    picked = null;
+    setStatus('');
+    render();
+  }
+  $('pickOff').onclick = () => choose('排休');
+  $('pickAnnual').onclick = () => choose('特休');
+  $('pickNone').onclick = () => choose(null);
+
+  $('list').addEventListener('click', async e => {
+    const un = e.target.dataset.unpick;
+    const id = e.target.dataset.cancel;
+    if (un) { delete pending[un]; render(); return; }
+    if (id) {
+      e.target.disabled = true;
+      setStatus('取消中……');
+      try { info = await api('cancel', { requestId: id }); render(); setStatus('已取消。'); }
+      catch (err) { setStatus('取消失敗：' + err.message); e.target.disabled = false; }
+    }
+  });
+
+  $('submit').onclick = async () => {
+    const items = Object.keys(pending).map(d => ({ date: d, type: pending[d] }));
+    $('submit').disabled = true;
+    setStatus('送出中……');
+    try {
+      info = await api('submit', { items: items });
+      pending = {};
+      render();
+      setStatus('已送出，' + items.length + ' 天。');
+    } catch (err) { setStatus('送出失敗：' + err.message); }
+    $('submit').disabled = false;
+  };
+
+  function handleLogin(resp) {
+    idToken = resp.credential;
+    $('googleSignInButton').hidden = true;
+    load();
+  }
+
+  const s = document.createElement('script');
+  s.src = 'https://accounts.google.com/gsi/client';
+  s.async = true;
+  s.onload = () => {
+    google.accounts.id.initialize({ client_id: CLIENT_ID, callback: handleLogin });
+    google.accounts.id.renderButton($('googleSignInButton'),
+      { theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', width: 280, locale: 'zh_TW' });
+  };
+  s.onerror = () => setStatus('Google 登入程式載入失敗，請檢查網路或重新整理。');
+  document.head.appendChild(s);
+</script>
+</body>
+</html>
