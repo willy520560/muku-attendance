@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>木木牙醫｜我的班表</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", sans-serif; background: #f5f3ef; margin: 0; padding: 16px; color: #333; }
+    .container { max-width: 440px; margin: 16px auto; background: white; padding: 22px; border-radius: 18px; box-shadow: 0 4px 20px #00000010; }
+    h1 { font-size: 21px; margin: 0 0 4px; }
+    .sub { color: #777; font-size: 14px; margin-bottom: 14px; }
+    .day { border-top: 1px solid #eee; padding: 10px 0; display: flex; gap: 12px; }
+    .day:first-of-type { border-top: 0; }
+    .date { width: 58px; flex: none; }
+    .date .d { font-size: 17px; font-weight: 600; }
+    .date .w { font-size: 13px; color: #888; }
+    .day.weekend .date .w { color: #b07a3a; }
+    .day.today .date .d { color: #536b5c; }
+    .day.today .date .w { color: #536b5c; font-weight: 600; }
+    .shifts { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+    .shift { display: flex; align-items: baseline; gap: 8px; font-size: 15px; }
+    .shift .s { width: 34px; color: #666; font-size: 14px; flex: none; }
+    .shift .site { font-weight: 600; flex: none; }
+    .site.宜蘭木木 { color: #3f7a3a; }
+    .site.羅東牧牧 { color: #8b5a2b; }
+    .shift .time { color: #444; }
+    .shift .role { color: #999; font-size: 12px; margin-left: auto; }
+    .off { color: #aaa; font-size: 15px; }
+    .tag { display: inline-block; font-size: 13px; padding: 2px 8px; border-radius: 6px; background: #f9dde2; color: #8a2f45; }
+    .tag.特休 { background: #dcebd9; color: #2e5e2a; }
+    .note { background: #fbefe0; color: #7a4b0c; border-radius: 10px; padding: 10px 12px; font-size: 14px; margin-bottom: 12px; }
+    #status { margin-top: 14px; color: #666; font-size: 14px; white-space: pre-line; }
+    .actions { display: flex; gap: 8px; margin-top: 16px; }
+    .actions a, .actions button { flex: 1; text-align: center; padding: 12px; border-radius: 10px; font-size: 15px; text-decoration: none; border: 1px solid #536b5c; color: #536b5c; background: white; cursor: pointer; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h1>我的班表</h1>
+  <div class="sub" id="sub">請使用員工 Gmail 登入。</div>
+  <div id="googleSignInButton"></div>
+  <div class="note" id="note" hidden></div>
+  <div id="list"></div>
+  <div id="status"></div>
+  <div class="actions">
+    <button id="refresh" hidden>重新整理</button>
+    <a href="javascript:history.back()">回打卡頁</a>
+  </div>
+</div>
+
+<script>
+  // 與 leave.html 相同的排休後端網址
+  const LEAVE_API = "https://script.google.com/macros/s/AKfycbxcXOdhV_S3Pfl8NOP_eqfV-uxyLl8AEGPj92gavGIk1g_Y0Gx5hokscyul1zmSzmBw8g/exec";
+  const CLIENT_ID = "754861408537-j0lseftm03eppt6shq042bg55nqnrost.apps.googleusercontent.com";
+
+  let idToken = null;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  async function load() {
+    $('status').textContent = '讀取中……';
+    try {
+      const res = await fetch(LEAVE_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'shifts', idToken: idToken })
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.message || '讀取失敗');
+      render(data);
+      $('status').textContent = '';
+    } catch (e) {
+      $('status').textContent = '讀取失敗：' + e.message;
+    }
+  }
+
+  function render(data) {
+    $('sub').textContent = data.name + '・未來兩週・' + data.updated + ' 更新';
+    $('refresh').hidden = false;
+    $('note').hidden = !data.missing.length;
+    $('note').textContent = data.missing.length ? data.missing.join('、') + ' 的班表尚未公布。' : '';
+    const today = data.days.length ? data.days[0].date : '';
+    $('list').innerHTML = data.days.map(d => {
+      const p = d.date.split('-').map(Number);
+      const cls = ['day'];
+      if (d.weekday === '六' || d.weekday === '日') cls.push('weekend');
+      if (d.date === today) cls.push('today');
+      let body;
+      if (d.shifts.length) {
+        body = d.shifts.map(s =>
+          '<div class="shift"><span class="s">' + esc(s.shift.slice(0, 1)) + '</span>' +
+          '<span class="site ' + esc(s.site) + '">' + esc(s.site) + '</span>' +
+          '<span class="time">' + esc(s.time.replace('-', '–')) + '</span>' +
+          '<span class="role">' + esc(s.role) + '</span></div>').join('');
+        if (d.leave) body = '<div><span class="tag ' + esc(d.leave) + '">' + esc(d.leave) + '</span></div>' + body;
+      } else if (d.leave) {
+        body = '<div><span class="tag ' + esc(d.leave) + '">' + esc(d.leave) + '</span></div>';
+      } else {
+        body = '<div class="off">休</div>';
+      }
+      return '<div class="' + cls.join(' ') + '"><div class="date"><div class="d">' + p[1] + '/' + p[2] +
+        '</div><div class="w">' + (d.date === today ? '今天' : '週' + esc(d.weekday)) + '</div></div><div class="shifts">' + body + '</div></div>';
+    }).join('');
+  }
+
+  $('refresh').onclick = load;
+
+  function handleLogin(resp) {
+    idToken = resp.credential;
+    $('googleSignInButton').hidden = true;
+    load();
+  }
+
+  const s = document.createElement('script');
+  s.src = 'https://accounts.google.com/gsi/client';
+  s.async = true;
+  s.onload = () => {
+    google.accounts.id.initialize({ client_id: CLIENT_ID, callback: handleLogin, auto_select: true });
+    google.accounts.id.renderButton($('googleSignInButton'),
+      { theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', width: 280, locale: 'zh_TW' });
+    google.accounts.id.prompt();
+  };
+  s.onerror = () => { $('status').textContent = 'Google 登入程式載入失敗，請檢查網路或重新整理。'; };
+  document.head.appendChild(s);
+</script>
+</body>
+</html>
