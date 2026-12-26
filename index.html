@@ -90,6 +90,21 @@
     iframe, form {
       display: none;
     }
+    /* 我的班表（只讀；資料來自排休後端，不影響打卡） */
+    .my-sched { margin-top: 18px; text-align: left; border: 1px solid #e3ded2; border-radius: 12px; padding: 12px 14px; background: #fbfaf6; }
+    .my-sched .ms-title { font-weight: 600; font-size: 15px; margin-bottom: 6px; color: #536b5c; }
+    .my-sched .ms-day { display: flex; gap: 10px; padding: 6px 0; border-top: 1px solid #eee; font-size: 14px; }
+    .my-sched .ms-day:first-child { border-top: 0; }
+    .my-sched .ms-date { width: 62px; flex: none; color: #555; }
+    .my-sched .ms-date.today { color: #536b5c; font-weight: 700; }
+    .my-sched .ms-items { flex: 1; }
+    .my-sched .ms-it { display: flex; gap: 6px; align-items: baseline; }
+    .my-sched .ms-site.宜蘭木木 { color: #3f7a3a; font-weight: 600; }
+    .my-sched .ms-site.羅東牧牧 { color: #8b5a2b; font-weight: 600; }
+    .my-sched .ms-role { margin-left: auto; font-size: 12px; color: #6b6b6b; }
+    .my-sched .ms-off { color: #aaa; }
+    .my-sched .ms-leave { color: #8a2f45; }
+    .my-sched .ms-note { font-size: 12px; color: #7a4b0c; margin-top: 4px; }
   </style>
 </head>
 
@@ -118,7 +133,12 @@
     <button data-action="晚診上班" disabled>晚診上班</button>
     <button data-action="晚診下班" disabled>晚診下班</button>
 
-    <a class="leave-link" href="schedule.html">我的班表（未來兩週）</a>
+    <div id="mySchedule" class="my-sched" hidden>
+      <div class="ms-title">我接下來兩週的班表</div>
+      <div id="msList"></div>
+      <div class="ms-note" id="msNote"></div>
+    </div>
+    <a class="leave-link" href="schedule.html#month">我的整月班表／下載</a>
     <a class="leave-link" href="leave.html" style="margin-top:8px">下月排休／特休申請</a>
 
     <button id="logout" class="logout" hidden>
@@ -257,6 +277,8 @@
           "登入完成，請選擇打卡項目。"
         );
 
+        loadMySchedule();
+
       } catch (error) {
         idToken = null;
         employeeEmail = "";
@@ -362,6 +384,7 @@
       }
 
       employeeBox.textContent = "";
+      document.getElementById("mySchedule").hidden = true;
       logoutButton.hidden = true;
       loginBox.hidden = false;
 
@@ -552,6 +575,47 @@
       loadGoogleLogin();
     }
 
+
+    // ==============================
+    // 我的班表（只讀，獨立於打卡；讀取失敗也不影響打卡）
+    // 資料來自排休後端，負責人在試算表更新後會自動同步。
+    // ==============================
+    const LEAVE_API =
+      "https://script.google.com/macros/s/AKfycbxcXOdhV_S3Pfl8NOP_eqfV-uxyLl8AEGPj92gavGIk1g_Y0Gx5hokscyul1zmSzmBw8g/exec";
+
+    async function loadMySchedule() {
+      const box = document.getElementById("mySchedule");
+      const list = document.getElementById("msList");
+      const note = document.getElementById("msNote");
+      const esc = v => String(v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+      try {
+        box.hidden = false;
+        list.innerHTML = '<div class="ms-off">讀取中……</div>';
+        note.textContent = "";
+        const res = await fetch(LEAVE_API, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "shifts", idToken: idToken })
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.message || "讀取失敗");
+        const today = data.days.length ? data.days[0].date : "";
+        list.innerHTML = data.days.map(d => {
+          const p = d.date.split("-").map(Number);
+          let items = d.leave ? '<div class="ms-leave">' + esc(d.leave) + "</div>" : "";
+          items += d.shifts.map(s =>
+            '<div class="ms-it"><span>' + esc(s.shift.slice(0, 1)) + '</span><span class="ms-site ' + esc(s.site) + '">' +
+            esc(s.site.slice(0, 2)) + "</span><span>" + esc(s.time) + '</span><span class="ms-role">' + esc(s.role) + "</span></div>"
+          ).join("");
+          if (!items) items = '<div class="ms-off">休</div>';
+          return '<div class="ms-day"><div class="ms-date' + (d.date === today ? " today" : "") + '">' +
+            p[1] + "/" + p[2] + " " + (d.date === today ? "今天" : esc(d.weekday)) + '</div><div class="ms-items">' + items + "</div></div>";
+        }).join("");
+        note.textContent = (data.missing.length ? data.missing.join("、") + " 的班表尚未公布。" : "") + data.updated + " 更新";
+      } catch (e) {
+        list.innerHTML = '<div class="ms-off">班表暫時讀不到（' + esc(e.message) + "），不影響打卡。</div>";
+      }
+    }
   </script>
 
 </body>

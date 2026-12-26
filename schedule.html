@@ -4,19 +4,22 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>木木牙醫｜我的班表</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", sans-serif; background: #f5f3ef; margin: 0; padding: 16px; color: #333; }
     .container { max-width: 440px; margin: 16px auto; background: white; padding: 22px; border-radius: 18px; box-shadow: 0 4px 20px #00000010; }
     h1 { font-size: 21px; margin: 0 0 4px; }
     .sub { color: #777; font-size: 14px; margin-bottom: 14px; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+    .tabs button { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid #536b5c; background: #fff; color: #536b5c; font-size: 15px; }
+    .tabs button.on { background: #536b5c; color: #fff; }
     .day { border-top: 1px solid #eee; padding: 10px 0; display: flex; gap: 12px; }
     .day:first-of-type { border-top: 0; }
     .date { width: 58px; flex: none; }
     .date .d { font-size: 17px; font-weight: 600; }
     .date .w { font-size: 13px; color: #888; }
     .day.weekend .date .w { color: #b07a3a; }
-    .day.today .date .d { color: #536b5c; }
-    .day.today .date .w { color: #536b5c; font-weight: 600; }
+    .day.today .date .d, .day.today .date .w { color: #536b5c; font-weight: 600; }
     .shifts { flex: 1; display: flex; flex-direction: column; gap: 6px; }
     .shift { display: flex; align-items: baseline; gap: 8px; font-size: 15px; }
     .shift .s { width: 34px; color: #666; font-size: 14px; flex: none; }
@@ -24,7 +27,9 @@
     .site.宜蘭木木 { color: #3f7a3a; }
     .site.羅東牧牧 { color: #8b5a2b; }
     .shift .time { color: #444; }
-    .shift .role { color: #999; font-size: 12px; margin-left: auto; }
+    .role { margin-left: auto; font-size: 12px; padding: 1px 7px; border-radius: 6px; background: #eef0ea; color: #4b5a44; flex: none; }
+    .role.櫃檯 { background: #fbe9c8; color: #7a4b0c; }
+    .role.教學 { background: #e4e0f2; color: #4a3f7a; }
     .off { color: #aaa; font-size: 15px; }
     .tag { display: inline-block; font-size: 13px; padding: 2px 8px; border-radius: 6px; background: #f9dde2; color: #8a2f45; }
     .tag.特休 { background: #dcebd9; color: #2e5e2a; }
@@ -32,7 +37,39 @@
     #status { margin-top: 14px; color: #666; font-size: 14px; white-space: pre-line; }
     .actions { display: flex; gap: 8px; margin-top: 16px; }
     .actions a, .actions button { flex: 1; text-align: center; padding: 12px; border-radius: 10px; font-size: 15px; text-decoration: none; border: 1px solid #536b5c; color: #536b5c; background: white; cursor: pointer; }
+    .actions button.primary { background: #536b5c; color: #fff; }
+    .months { display: flex; gap: 6px; margin-bottom: 10px; }
+    .months button { flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #c9c2b0; background: #faf7ef; font-size: 14px; }
+    .months button.on { border-color: #945200; color: #945200; font-weight: 600; }
+    /* 月曆（也是下載圖片的內容） */
+    #cal { background: #faf7ef; padding: 12px 6px 10px; border-radius: 12px; }
+    #cal h2 { margin: 0; font-size: 20px; color: #2e3b22; }
+    #cal h2 small { font-size: 15px; color: #945200; margin-left: 6px; }
+    #cal .sum { font-size: 13px; color: #5a4a2a; margin: 6px 0 10px; }
+    #cal .pill { display: inline-block; color: #fff; border-radius: 10px; padding: 1px 8px; font-size: 12px; margin-left: 4px; }
+    .pill.y { background: #3f7a3a; } .pill.l { background: #8b5a2b; }
+    #cal table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+    #cal th { background: #e8ce7a; font-size: 12px; padding: 4px 0; border: 1px solid #2e3b22; color: #2e3b22; }
+    #cal td { border: 1px solid #2e3b22; vertical-align: top; height: 64px; padding: 2px 2px 3px; background: #fff; font-size: 10px; }
+    #cal td.out { background: #f3eedd; } #cal td.sun { background: #ede7d3; }
+    #cal td.lv { background: #f6d0cc; } #cal td.hol { background: #e6e6e6; }
+    #cal .n { font-weight: 700; font-size: 11px; color: #2e3b22; }
+    #cal .c { border-radius: 4px; color: #fff; padding: 1px 2px; margin-top: 2px; line-height: 1.25; }
+    #cal .c.y { background: #3f7a3a; } #cal .c.l { background: #8b5a2b; }
+    #cal .c b { font-weight: 700; white-space: nowrap; font-size: 9.5px; letter-spacing: -.3px; } #cal .c i { font-style: normal; opacity: .9; display: block; font-size: 9px; white-space: nowrap; line-height: 1.15; }
+    #cal .c { overflow: hidden; }
+    #cal .mk { color: #a3423a; font-weight: 700; margin-top: 4px; }
+    #cal .foot { font-size: 11px; color: #6b5d3e; margin-top: 8px; }
+    #imgOut { margin-top: 12px; }
+    #imgOut img { width: 100%; border-radius: 8px; }
     [hidden] { display: none !important; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .container { box-shadow: none; max-width: none; margin: 0; padding: 0; }
+      .container > *:not(#monthView) { display: none !important; }
+      #monthView > *:not(#cal) { display: none !important; }
+      #cal td { height: 92px; font-size: 11px; }
+    }
   </style>
 </head>
 <body>
@@ -40,8 +77,24 @@
   <h1>我的班表</h1>
   <div class="sub" id="sub">請使用員工 Gmail 登入。</div>
   <div id="googleSignInButton"></div>
+  <div class="tabs" id="tabs" hidden>
+    <button id="tabList" class="on">未來兩週</button>
+    <button id="tabMonth">整月／下載</button>
+  </div>
   <div class="note" id="note" hidden></div>
-  <div id="list"></div>
+
+  <div id="listView"><div id="list"></div></div>
+
+  <div id="monthView" hidden>
+    <div class="months" id="months"></div>
+    <div id="cal"></div>
+    <div class="actions">
+      <button id="dlImg" class="primary">下載圖片</button>
+      <button id="dlPdf">存成 PDF／列印</button>
+    </div>
+    <div id="imgOut"></div>
+  </div>
+
   <div id="status"></div>
   <div class="actions">
     <button id="refresh" hidden>重新整理</button>
@@ -54,62 +107,126 @@
   const LEAVE_API = "https://script.google.com/macros/s/AKfycbxcXOdhV_S3Pfl8NOP_eqfV-uxyLl8AEGPj92gavGIk1g_Y0Gx5hokscyul1zmSzmBw8g/exec";
   const CLIENT_ID = "754861408537-j0lseftm03eppt6shq042bg55nqnrost.apps.googleusercontent.com";
 
-  let idToken = null;
+  let idToken = null, view = location.hash === '#month' ? 'month' : 'list', curMonth = '', monthData = null;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-  async function load() {
-    $('status').textContent = '讀取中……';
-    try {
-      const res = await fetch(LEAVE_API, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'shifts', idToken: idToken })
-      });
-      const data = await res.json();
-      if (!data.ok) throw new Error(data.message || '讀取失敗');
-      render(data);
-      $('status').textContent = '';
-    } catch (e) {
-      $('status').textContent = '讀取失敗：' + e.message;
-    }
+  async function api(body) {
+    const res = await fetch(LEAVE_API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ idToken: idToken }, body)) });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.message || '讀取失敗');
+    return data;
   }
 
-  function render(data) {
-    $('sub').textContent = data.name + '・未來兩週・' + data.updated + ' 更新';
-    $('refresh').hidden = false;
+  function setView(v) {
+    view = v;
+    $('tabList').classList.toggle('on', v === 'list');
+    $('tabMonth').classList.toggle('on', v === 'month');
+    $('listView').hidden = v !== 'list';
+    $('monthView').hidden = v !== 'month';
+    $('note').hidden = true;
+    if (v === 'list') loadList(); else loadMonth(curMonth);
+  }
+
+  async function loadList() {
+    $('status').textContent = '讀取中……';
+    try { renderList(await api({ action: 'shifts' })); $('status').textContent = ''; }
+    catch (e) { $('status').textContent = '讀取失敗：' + e.message; }
+  }
+
+  async function loadMonth(month) {
+    $('status').textContent = '讀取中……';
+    $('imgOut').innerHTML = '';
+    try { monthData = await api({ action: 'month', month: month || '' }); curMonth = monthData.month; renderMonth(monthData); $('status').textContent = ''; }
+    catch (e) { $('status').textContent = '讀取失敗：' + e.message; }
+  }
+
+  function showMissing(data) {
     $('note').hidden = !data.missing.length;
     $('note').textContent = data.missing.length ? data.missing.join('、') + ' 的班表尚未公布。' : '';
+  }
+
+  function renderList(data) {
+    $('sub').textContent = data.name + '・' + data.updated + ' 更新';
+    showMissing(data);
     const today = data.days.length ? data.days[0].date : '';
     $('list').innerHTML = data.days.map(d => {
       const p = d.date.split('-').map(Number);
       const cls = ['day'];
       if (d.weekday === '六' || d.weekday === '日') cls.push('weekend');
       if (d.date === today) cls.push('today');
-      let body;
+      let body = d.leave ? '<div><span class="tag ' + esc(d.leave) + '">' + esc(d.leave) + '</span></div>' : '';
       if (d.shifts.length) {
-        body = d.shifts.map(s =>
+        body += d.shifts.map(s =>
           '<div class="shift"><span class="s">' + esc(s.shift.slice(0, 1)) + '</span>' +
           '<span class="site ' + esc(s.site) + '">' + esc(s.site) + '</span>' +
           '<span class="time">' + esc(s.time.replace('-', '–')) + '</span>' +
-          '<span class="role">' + esc(s.role) + '</span></div>').join('');
-        if (d.leave) body = '<div><span class="tag ' + esc(d.leave) + '">' + esc(d.leave) + '</span></div>' + body;
-      } else if (d.leave) {
-        body = '<div><span class="tag ' + esc(d.leave) + '">' + esc(d.leave) + '</span></div>';
-      } else {
-        body = '<div class="off">休</div>';
-      }
+          '<span class="role ' + esc(s.role) + '">' + esc(s.role) + '</span></div>').join('');
+      } else if (!d.leave) body = '<div class="off">休</div>';
       return '<div class="' + cls.join(' ') + '"><div class="date"><div class="d">' + p[1] + '/' + p[2] +
         '</div><div class="w">' + (d.date === today ? '今天' : '週' + esc(d.weekday)) + '</div></div><div class="shifts">' + body + '</div></div>';
     }).join('');
   }
 
-  $('refresh').onclick = load;
+  function renderMonth(data) {
+    $('sub').textContent = data.name + '・' + data.updated + ' 更新';
+    showMissing(data);
+    $('months').innerHTML = data.choices.map(m =>
+      '<button data-m="' + m + '" class="' + (m === data.month ? 'on' : '') + '">' + Number(m.slice(5)) + ' 月</button>').join('');
+    $('months').querySelectorAll('button').forEach(b => b.onclick = () => loadMonth(b.dataset.m));
+    const y = Number(data.month.slice(0, 4)), m = Number(data.month.slice(5));
+    if (!data.days.length) { $('cal').innerHTML = '<div class="off">' + m + ' 月班表尚未公布。</div>'; return; }
+    const byDate = {}; data.days.forEach(d => byDate[d.date] = d);
+    const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(), n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    let cells = '', i = 0, html = '';
+    for (; i < first; i++) cells += '<td class="out"></td>';
+    for (let d = 1; d <= n; d++, i++) {
+      const iso = data.month + '-' + String(d).padStart(2, '0'), it = byDate[iso] || { shifts: [], leave: '' };
+      let cls = it.leave ? 'lv' : (it.holiday ? 'hol' : ((i % 7 === 0 && !it.shifts.length) ? 'sun' : ''));
+      let inner = '<div class="n">' + d + '</div>';
+      it.shifts.forEach(s => {
+        inner += '<div class="c ' + (s.site === '宜蘭木木' ? 'y' : 'l') + '"><b>' + esc(s.site.slice(0, 1)) + s.shift.slice(0, 1) + esc(s.role) +
+          '</b><i>' + esc(s.time.replace(/\s/g, '')).replace('-', '-<br>') + '</i></div>';
+      });
+      if (it.leave) inner += '<div class="mk">' + esc(it.leave) + '</div>';
+      cells += '<td class="' + cls + '">' + inner + '</td>';
+      if (i % 7 === 6) { html += '<tr>' + cells + '</tr>'; cells = ''; }
+    }
+    if (cells) { while (i % 7) { cells += '<td class="out"></td>'; i++; } html += '<tr>' + cells + '</tr>'; }
+    const s = data.summary, pills = Object.keys(s.sites).map(k =>
+      '<span class="pill ' + (k === '宜蘭木木' ? 'y' : 'l') + '">' + esc(k) + ' ' + s.sites[k] + ' 診</span>').join('');
+    $('cal').innerHTML = '<h2>' + esc(data.name) + '<small>' + y + ' 年 ' + m + ' 月班表</small></h2>' +
+      '<div class="sum">上班 ' + s.workDays + ' 天・共 ' + s.hours + ' 小時' + pills + '</div>' +
+      '<table><tr>' + '日一二三四五六'.split('').map(w => '<th>' + w + '</th>').join('') + '</tr>' + html + '</table>' +
+      '<div class="foot">粉紅底＝排休／特休・' + esc(data.updated) + ' 更新・班表如有異動以系統為準</div>';
+  }
+
+  $('dlImg').onclick = async () => {
+    if (!monthData || !monthData.days.length) return;
+    $('status').textContent = '產生圖片中……';
+    try {
+      const canvas = await html2canvas($('cal'), { scale: 3, backgroundColor: '#faf7ef' });
+      const url = canvas.toDataURL('image/jpeg', 0.92);
+      const name = monthData.name + '_' + monthData.month + '_班表.jpg';
+      const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      // 手機（LINE 內建瀏覽器等）可能無法直接下載，同時顯示圖片讓同事長按儲存
+      $('imgOut').innerHTML = '<div class="sub">若沒有自動下載，請長按圖片儲存：</div><img src="' + url + '" alt="班表">';
+      $('status').textContent = '';
+    } catch (e) { $('status').textContent = '圖片產生失敗：' + e.message; }
+  };
+  $('dlPdf').onclick = () => { if (monthData && monthData.days.length) window.print(); };
+
+  $('tabList').onclick = () => setView('list');
+  $('tabMonth').onclick = () => setView('month');
+  $('refresh').onclick = () => setView(view);
 
   function handleLogin(resp) {
     idToken = resp.credential;
     $('googleSignInButton').hidden = true;
-    load();
+    $('tabs').hidden = false;
+    $('refresh').hidden = false;
+    setView(view);
   }
 
   const s = document.createElement('script');
