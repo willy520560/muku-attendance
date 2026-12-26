@@ -92,6 +92,10 @@
     }
     /* 我的班表（只讀；資料來自排休後端，不影響打卡） */
     .my-sched { margin-top: 18px; text-align: left; border: 1px solid #e3ded2; border-radius: 12px; padding: 12px 14px; background: #fbfaf6; }
+    .my-sched .ms-alert { background: #fdecea; border: 1px solid #e8a39b; color: #9b2c22; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-size: 14px; line-height: 1.6; }
+    .my-sched .ms-alert button { width: auto; margin: 6px 0 0; padding: 6px 14px; font-size: 14px; background: #9b2c22; border-radius: 8px; }
+    .my-sched .ms-day.chg { background: #fdecea; border-radius: 8px; }
+    .my-sched .ms-chg { color: #c0392b; font-size: 12px; font-weight: 700; }
     .my-sched .ms-title { font-weight: 600; font-size: 15px; margin-bottom: 6px; color: #536b5c; }
     .my-sched .ms-day { display: flex; gap: 10px; padding: 6px 0; border-top: 1px solid #eee; font-size: 14px; }
     .my-sched .ms-day:first-child { border-top: 0; }
@@ -106,6 +110,7 @@
     .my-sched .ms-leave { color: #8a2f45; }
     .my-sched .ms-note { font-size: 12px; color: #7a4b0c; margin-top: 4px; }
     .my-sched .ms-dl { display: flex; gap: 8px; margin-top: 10px; }
+    .my-sched .ms-btn[hidden] { display: none; }
     .my-sched .ms-btn { flex: 1; padding: 10px 6px; border-radius: 10px; border: 1px solid #536b5c; background: #fff; color: #536b5c; font-size: 14px; margin: 0; width: auto; }
     .my-sched #msOut img { width: 100%; border-radius: 8px; margin-top: 8px; }
     .my-sched #msOut .ms-tip { font-size: 12px; color: #777; margin-top: 8px; }
@@ -154,11 +159,13 @@
     <button data-action="晚診下班" disabled>晚診下班</button>
 
     <div id="mySchedule" class="my-sched" hidden>
+      <div id="msAlert" class="ms-alert" hidden></div>
       <div class="ms-title">我接下來兩週的班表</div>
       <div id="msList"></div>
       <div class="ms-note" id="msNote"></div>
       <div class="ms-dl">
         <button type="button" class="ms-btn" data-ms="0">下載本月班表</button>
+        <button type="button" class="ms-btn" data-ms="1" hidden>下載下月班表</button>
       </div>
       <div id="msOut"></div>
     </div>
@@ -622,8 +629,22 @@
           body: JSON.stringify({ action: "shifts", idToken: idToken })
         });
         const data = await res.json();
-        if (!data.ok) throw new Error(data.message || "讀取失敗");
+        if (!data.ok) throw new Error(data.message === "不支援的動作" ? "後台程式還沒更新（LeaveCode.gs 需部署新版本）" : (data.message || "讀取失敗"));
         const today = data.days.length ? data.days[0].date : "";
+        // 班表異動提醒：跟這支手機上次「我知道了」時看到的班表比對（只存在這支手機，不影響打卡）
+        const sig = d => (d.leave || "") + "|" + d.shifts.map(x => x.site + x.shift + x.time + x.role).join(",");
+        const key = "msSeen_" + (employeeEmail || "me");
+        let seen = null; try { seen = JSON.parse(localStorage.getItem(key) || "null"); } catch (e) {}
+        const now = {}; data.days.forEach(d => now[d.date] = sig(d));
+        const changed = seen ? data.days.filter(d => d.date in seen && seen[d.date] !== now[d.date]).map(d => d.date) : [];
+        const saveSeen = () => { const keep = {}; Object.keys(seen || {}).forEach(k => { if (k >= today) keep[k] = seen[k]; }); Object.assign(keep, now); try { localStorage.setItem(key, JSON.stringify(keep)); } catch (e) {} };
+        const alertBox = document.getElementById("msAlert");
+        if (changed.length) {
+          alertBox.innerHTML = "⚠️ 你的班表有異動：<b>" + changed.map(x => { const q = x.split("-").map(Number); return q[1] + "/" + q[2]; }).join("、") +
+            "</b><br>請看下方紅底的日子。<br><button type=\"button\" id=\"msAck\">我知道了</button>";
+          alertBox.hidden = false;
+          document.getElementById("msAck").onclick = () => { saveSeen(); alertBox.hidden = true; document.querySelectorAll(".ms-day.chg").forEach(el => el.classList.remove("chg")); document.querySelectorAll(".ms-chg").forEach(el => el.remove()); };
+        } else { alertBox.hidden = true; saveSeen(); }
         list.innerHTML = data.days.map(d => {
           const p = d.date.split("-").map(Number);
           let items = d.leave ? '<div class="ms-leave">' + esc(d.leave) + "</div>" : "";
@@ -632,9 +653,16 @@
             esc(s.site.slice(0, 2)) + "</span><span>" + esc(s.time) + '</span><span class="ms-role">' + esc(s.role) + "</span></div>"
           ).join("");
           if (!items) items = '<div class="ms-off">休</div>';
-          return '<div class="ms-day"><div class="ms-date' + (d.date === today ? " today" : "") + '">' +
-            p[1] + "/" + p[2] + " " + (d.date === today ? "今天" : esc(d.weekday)) + '</div><div class="ms-items">' + items + "</div></div>";
+          const chg = changed.includes(d.date);
+          return '<div class="ms-day' + (chg ? " chg" : "") + '"><div class="ms-date' + (d.date === today ? " today" : "") + '">' +
+            p[1] + "/" + p[2] + " " + (d.date === today ? "今天" : esc(d.weekday)) + (chg ? '<div class="ms-chg">已異動</div>' : "") +
+            '</div><div class="ms-items">' + items + "</div></div>";
         }).join("");
+        // 下月班表已公布（兩週內出現下月日期且不在未公布清單）才顯示「下載下月班表」，按鈕寫出月份
+        const nm = msMonth(1), cm = msMonth(0), nmNum = Number(nm.slice(5)), cmNum = Number(cm.slice(5));
+        const nextShown = data.days.some(d => d.date.slice(0, 7) === nm) && !data.missing.some(t => t.indexOf(nmNum + " 月") === 0);
+        const b0 = document.querySelector('.ms-btn[data-ms="0"]'), b1 = document.querySelector('.ms-btn[data-ms="1"]');
+        b0.textContent = "下載" + cmNum + "月班表"; b1.textContent = "下載" + nmNum + "月班表"; b1.hidden = !nextShown;
         note.textContent = (data.missing.length ? data.missing.join("、") + " 的班表尚未公布。" : "") + data.updated + " 更新";
       } catch (e) {
         list.innerHTML = '<div class="ms-off">班表暫時讀不到（' + esc(e.message) + "），不影響打卡。</div>";
@@ -665,7 +693,7 @@
         const res = await fetch(LEAVE_API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify({ action: "month", month: msMonth(offset), idToken: idToken }) });
         const data = await res.json();
-        if (!data.ok) throw new Error(data.message || "讀取失敗");
+        if (!data.ok) throw new Error(data.message === "不支援的動作" ? "後台程式還沒更新（LeaveCode.gs 需部署新版本）" : (data.message || "讀取失敗"));
         const y = Number(data.month.slice(0, 4)), m = Number(data.month.slice(5));
         if (!data.days.length) { out.innerHTML = '<div class="ms-tip">' + m + " 月班表尚未公布。</div>"; return; }
         const byDate = {}; data.days.forEach(d => byDate[d.date] = d);
@@ -696,10 +724,19 @@
         await msLoadH2C();
         const canvas = await html2canvas(cal, { scale: 3, backgroundColor: "#faf7ef" });
         const url = canvas.toDataURL("image/jpeg", 0.92);
-        const a = document.createElement("a");
-        a.href = url; a.download = data.name + "_" + data.month + "_班表.jpg";
-        document.body.appendChild(a); a.click(); a.remove();
-        out.innerHTML = '<div class="ms-tip">若沒有自動下載，請長按圖片儲存：</div><img src="' + url + '" alt="班表">';
+        const ua = navigator.userAgent || "";
+        const mobile = /iPhone|iPad|iPod|Android|Line\/|FBAN|FBAV|Instagram/i.test(ua);
+        if (mobile) {
+          // 手機（含 LINE 內建瀏覽器）直接顯示圖片，長按儲存，避免跳到空白頁
+          out.innerHTML = '<div class="ms-tip">請<b>長按下方圖片</b> →「儲存影像／下載圖片」：</div><img src="' + url + '" alt="班表" style="width:100%;display:block">';
+        } else {
+          out.innerHTML = '<div class="ms-tip">已下載；若沒有出現，請在圖片上按右鍵另存：</div><img src="' + url + '" alt="班表" style="width:100%;display:block">';
+          canvas.toBlob(b => {
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(b); a.download = data.name + "_" + data.month + "_班表.jpg";
+            document.body.appendChild(a); a.click(); a.remove();
+          }, "image/jpeg", 0.92);
+        }
       } catch (e) {
         out.innerHTML = '<div class="ms-tip">下載失敗：' + esc(e.message) + "</div>";
       }
