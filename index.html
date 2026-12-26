@@ -105,6 +105,26 @@
     .my-sched .ms-off { color: #aaa; }
     .my-sched .ms-leave { color: #8a2f45; }
     .my-sched .ms-note { font-size: 12px; color: #7a4b0c; margin-top: 4px; }
+    .my-sched .ms-dl { display: flex; gap: 8px; margin-top: 10px; }
+    .my-sched .ms-btn { flex: 1; padding: 10px 6px; border-radius: 10px; border: 1px solid #536b5c; background: #fff; color: #536b5c; font-size: 14px; margin: 0; width: auto; }
+    .my-sched #msOut img { width: 100%; border-radius: 8px; margin-top: 8px; }
+    .my-sched #msOut .ms-tip { font-size: 12px; color: #777; margin-top: 8px; }
+    iframe.html2canvas-container { display: block !important; } /* 下載圖片用的暫時框架，不是打卡用的 */
+    #msCal { background: #faf7ef; padding: 12px 6px 10px; font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", sans-serif; color: #2e3b22; }
+    #msCal h2 { margin: 0; font-size: 20px; } #msCal h2 small { font-size: 15px; color: #945200; margin-left: 6px; }
+    #msCal .sum { font-size: 13px; color: #5a4a2a; margin: 6px 0 10px; }
+    #msCal .pill { display: inline-block; color: #fff; border-radius: 10px; padding: 1px 8px; font-size: 12px; margin-left: 4px; }
+    #msCal .pill.y, #msCal .c.y { background: #3f7a3a; } #msCal .pill.l, #msCal .c.l { background: #8b5a2b; }
+    #msCal table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+    #msCal th { background: #e8ce7a; font-size: 12px; padding: 4px 0; border: 1px solid #2e3b22; }
+    #msCal td { border: 1px solid #2e3b22; vertical-align: top; height: 64px; padding: 2px 2px 3px; background: #fff; font-size: 10px; }
+    #msCal td.out { background: #f3eedd; } #msCal td.sun { background: #ede7d3; } #msCal td.lv { background: #f6d0cc; }
+    #msCal .n { font-weight: 700; font-size: 11px; }
+    #msCal .c { border-radius: 4px; color: #fff; padding: 1px 2px; margin-top: 2px; line-height: 1.25; overflow: hidden; }
+    #msCal .c b { font-weight: 700; white-space: nowrap; font-size: 9.5px; letter-spacing: -.3px; }
+    #msCal .c i { font-style: normal; display: block; font-size: 9px; white-space: nowrap; line-height: 1.15; }
+    #msCal .mk { color: #a3423a; font-weight: 700; margin-top: 4px; }
+    #msCal .foot { font-size: 11px; color: #6b5d3e; margin-top: 8px; }
   </style>
 </head>
 
@@ -137,8 +157,12 @@
       <div class="ms-title">我接下來兩週的班表</div>
       <div id="msList"></div>
       <div class="ms-note" id="msNote"></div>
+      <div class="ms-dl">
+        <button type="button" class="ms-btn" data-ms="0">下載本月班表</button>
+      </div>
+      <div id="msOut"></div>
     </div>
-    <a class="leave-link" href="schedule.html#month">我的整月班表／下載</a>
+
     <a class="leave-link" href="leave.html" style="margin-top:8px">下月排休／特休申請</a>
 
     <button id="logout" class="logout" hidden>
@@ -616,6 +640,71 @@
         list.innerHTML = '<div class="ms-off">班表暫時讀不到（' + esc(e.message) + "），不影響打卡。</div>";
       }
     }
+
+    // 下載整月班表（直接用目前登入，不用另外開頁面）
+    function msMonth(offset) {
+      const t = new Date(Date.now() + 8 * 3600e3);
+      let y = t.getUTCFullYear(), m = t.getUTCMonth() + 1 + offset;
+      if (m > 12) { m -= 12; y++; }
+      return y + "-" + String(m).padStart(2, "0");
+    }
+    function msLoadH2C() {
+      return window.html2canvas ? Promise.resolve() : new Promise((ok, ng) => {
+        const sc = document.createElement("script");
+        sc.src = "https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js";
+        sc.onload = ok; sc.onerror = () => ng(new Error("下載元件載入失敗"));
+        document.head.appendChild(sc);
+      });
+    }
+    async function msDownload(offset) {
+      const out = document.getElementById("msOut");
+      const esc = v => String(v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+      if (!idToken) { out.innerHTML = '<div class="ms-tip">請先登入。</div>'; return; }
+      out.innerHTML = '<div class="ms-tip">產生中……</div>';
+      try {
+        const res = await fetch(LEAVE_API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "month", month: msMonth(offset), idToken: idToken }) });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.message || "讀取失敗");
+        const y = Number(data.month.slice(0, 4)), m = Number(data.month.slice(5));
+        if (!data.days.length) { out.innerHTML = '<div class="ms-tip">' + m + " 月班表尚未公布。</div>"; return; }
+        const byDate = {}; data.days.forEach(d => byDate[d.date] = d);
+        const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(), n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+        let cells = "", i = 0, rows = "";
+        for (; i < first; i++) cells += '<td class="out"></td>';
+        for (let d = 1; d <= n; d++, i++) {
+          const iso = data.month + "-" + String(d).padStart(2, "0"), it = byDate[iso] || { shifts: [], leave: "" };
+          const cls = it.leave ? "lv" : ((i % 7 === 0 && !it.shifts.length) ? "sun" : "");
+          let inner = '<div class="n">' + d + "</div>";
+          it.shifts.forEach(x => {
+            inner += '<div class="c ' + (x.site === "宜蘭木木" ? "y" : "l") + '"><b>' + esc(x.site.slice(0, 1)) + x.shift.slice(0, 1) + esc(x.role) +
+              "</b><i>" + esc(x.time.replace(/\s/g, "")).replace("-", "-<br>") + "</i></div>";
+          });
+          if (it.leave) inner += '<div class="mk">' + esc(it.leave) + "</div>";
+          cells += '<td class="' + cls + '">' + inner + "</td>";
+          if (i % 7 === 6) { rows += "<tr>" + cells + "</tr>"; cells = ""; }
+        }
+        if (cells) { while (i % 7) { cells += '<td class="out"></td>'; i++; } rows += "<tr>" + cells + "</tr>"; }
+        const sm = data.summary, pills = Object.keys(sm.sites).map(k =>
+          '<span class="pill ' + (k === "宜蘭木木" ? "y" : "l") + '">' + esc(k) + " " + sm.sites[k] + " 診</span>").join("");
+        out.innerHTML = '<div id="msCal"></div>';
+        const cal = document.getElementById("msCal");
+        cal.innerHTML = "<h2>" + esc(data.name) + "<small>" + y + " 年 " + m + " 月班表</small></h2>" +
+          '<div class="sum">上班 ' + sm.workDays + " 天・共 " + sm.hours + " 小時" + pills + "</div>" +
+          "<table><tr>" + "日一二三四五六".split("").map(w => "<th>" + w + "</th>").join("") + "</tr>" + rows + "</table>" +
+          '<div class="foot">粉紅底＝排休／特休・' + esc(data.updated) + " 更新・如有異動以系統為準</div>";
+        await msLoadH2C();
+        const canvas = await html2canvas(cal, { scale: 3, backgroundColor: "#faf7ef" });
+        const url = canvas.toDataURL("image/jpeg", 0.92);
+        const a = document.createElement("a");
+        a.href = url; a.download = data.name + "_" + data.month + "_班表.jpg";
+        document.body.appendChild(a); a.click(); a.remove();
+        out.innerHTML = '<div class="ms-tip">若沒有自動下載，請長按圖片儲存：</div><img src="' + url + '" alt="班表">';
+      } catch (e) {
+        out.innerHTML = '<div class="ms-tip">下載失敗：' + esc(e.message) + "</div>";
+      }
+    }
+    document.querySelectorAll(".ms-btn").forEach(b => b.addEventListener("click", () => msDownload(Number(b.dataset.ms))));
   </script>
 
 </body>
